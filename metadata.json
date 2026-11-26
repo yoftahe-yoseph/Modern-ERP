@@ -1,0 +1,8 @@
+{
+  "name": "Enterprise ERP",
+  "description": "Modular Enterprise Resource Planning platform built Ethiopia-first and global-ready with granular RBAC, multi-tenant isolation, workflow approvals, and audit compliance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

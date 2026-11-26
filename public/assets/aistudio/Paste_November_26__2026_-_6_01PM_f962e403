@@ -1,0 +1,803 @@
+# MASTER BUILD PROMPT: ENTERPRISE ERP PLATFORM — ETHIOPIA FIRST, GLOBAL READY
+
+Act as a senior enterprise software architect, ERP product designer, financial systems engineer, cybersecurity specialist, database architect, and experienced full-stack developer.
+
+Build a professional, production-oriented, modular Enterprise Resource Planning (ERP) web application for Ethiopian companies, designed for future expansion into the United States, Europe, and other international markets.
+
+The application must support an entire company's operations through one unified platform. Every module, record, action, report, approval, document, and sensitive operation must be governed by granular, server-enforced permissions and a traceable audit history.
+
+Do not build a static dashboard, landing-page-only prototype, or collection of nonfunctional mock screens. Build a coherent application with real navigation, functional forms, validation, persistence, role-aware interfaces, interconnected workflows, and a clear implementation path toward production.
+
+## 1. PRODUCT IDENTITY AND DESIGN
+
+Working product name: Enterprise ERP.
+
+Use a configurable product name, logo, branding, and company identity so the application can be rebranded for customers.
+
+Design a premium enterprise interface inspired by the usability and information hierarchy of established enterprise software, without copying proprietary branding or interfaces.
+
+Design requirements:
+- Professional, clean, modern, responsive interface.
+- White or light-neutral backgrounds, deep navy navigation, restrained blue accents, readable typography, and consistent spacing.
+- Collapsible sidebar with grouped modules and nested navigation.
+- Top navigation with company selector, branch selector, global search, notifications, help, user profile, and active role.
+- Responsive desktop, tablet, and mobile layouts.
+- Accessible forms, keyboard navigation, clear labels, and meaningful error messages.
+- Tables with pagination, sorting, filtering, search, column selection, and export permissions.
+- Consistent loading, empty, success, error, and unauthorized states.
+- Reusable design system, forms, dialogs, tables, cards, status badges, and navigation components.
+- Light and dark themes if feasible without compromising accessibility.
+- No decorative controls that do nothing.
+- Never use placeholder buttons that falsely claim an operation succeeded.
+
+The primary user experience must be a functional ERP workspace, not a marketing website.
+
+## 2. TECHNOLOGY STACK
+
+Use:
+- React with TypeScript.
+- A framework-supported application structure compatible with Google AI Studio's generated environment.
+- Tailwind CSS and reusable accessible UI components.
+- Firebase Authentication for identity.
+- Cloud Firestore for suitable application data, organization settings, workflow definitions, notifications, and prototype persistence.
+- Firebase App Check where supported.
+- Firebase Security Rules for client-accessible data.
+- Trusted server-side functions or a backend API for sensitive operations.
+- Zod or an equivalent schema validation library.
+- A maintainable modular architecture.
+- Automated unit, integration, authorization, and end-to-end tests.
+- Environment variables for configuration and secrets.
+
+Use the Firebase SDK through a centralized service layer. Do not scatter Firebase initialization or direct database access throughout every component.
+
+Keep business rules independent from the user interface and organize the code so Firebase-specific implementations can be replaced.
+
+IMPORTANT ARCHITECTURE LIMITATION:
+
+Firebase Authentication and Cloud Firestore are managed cloud services; they are not a completely self-hosted Firebase stack. Build this initial version as a Firebase-backed application with a documented migration path toward self-hosted deployment.
+
+For production financial integrity, design a repository/API abstraction that can use PostgreSQL as the authoritative relational database. Do not claim that a Firestore-only prototype is equivalent to a fully validated enterprise accounting platform.
+
+Do not expose Firebase Admin SDK credentials, service account keys, private API keys, or other privileged secrets in browser code.
+
+## 3. CORE PLATFORM ARCHITECTURE
+
+Create these logical modules:
+
+1. Platform and organization management.
+2. Identity and access management.
+3. Workflow and approvals.
+4. Audit and compliance.
+5. Finance and accounting.
+6. Procurement and supplier management.
+7. Inventory and warehouse management.
+8. Sales and customer relationship management.
+9. Human resources.
+10. Payroll.
+11. Projects and operations.
+12. Fixed assets and maintenance.
+13. Document management.
+14. Reporting and analytics.
+15. Notifications and integrations.
+16. System administration.
+
+Each module must have:
+- Its own routes and navigation entries.
+- Defined data models.
+- Explicit permissions.
+- Input validation.
+- Business rules and service functions.
+- Audit events for relevant operations.
+- Search, filtering, pagination, and useful reports where appropriate.
+- Loading, error, and empty states.
+- Documented relationships with other modules.
+
+Implement a modular monolith architecture initially. Do not introduce microservices unless a concrete scaling or isolation requirement justifies them.
+
+Create clear boundaries between modules. Shared services should include authorization, audit logging, workflow execution, document storage, notifications, localization, and reporting.
+
+## 4. MULTI-COMPANY AND ORGANIZATION MANAGEMENT
+
+Support multiple organizations in the platform.
+
+Each organization may contain:
+- Multiple legal entities.
+- Multiple branches.
+- Departments and teams.
+- Warehouses and stock locations.
+- Projects and cost centers.
+- Employees, suppliers, customers, and business partners.
+- Different accounting periods and authorized users.
+
+Create organization setup and configuration screens.
+
+Organization data must be isolated. A user belonging to one organization must not be able to access another organization's data merely by modifying a document ID, URL, query, or request payload.
+
+Every tenant-scoped record must carry an appropriate organization identifier and, where necessary, legal entity, branch, department, warehouse, or project scope.
+
+Enforce isolation in trusted backend logic and database rules. Validate organization membership for every protected operation. Never trust organization IDs supplied by the client without authorization checks.
+
+Allow users to belong to multiple organizations, with independently assigned permissions for each organization.
+
+## 5. ADVANCED ROLE-BASED ACCESS CONTROL
+
+This is a foundational requirement, not an optional feature.
+
+Implement hybrid RBAC and attribute-based authorization.
+
+Create the following data models or their equivalent:
+- users
+- organizations
+- organization_memberships
+- roles
+- permissions
+- role_permissions
+- user_role_assignments
+- authorization_scopes
+- approval_limits
+- access_review_records
+
+Permission definitions must use stable keys, such as:
+- finance.invoice.view
+- finance.invoice.create
+- finance.invoice.edit
+- finance.invoice.submit
+- finance.invoice.approve
+- finance.journal.post
+- finance.period.close
+- procurement.purchase.create
+- procurement.purchase.approve
+- inventory.stock.transfer
+- inventory.stock.adjust
+- hr.employee.view
+- hr.employee.edit
+- payroll.run
+- payroll.approve
+- reports.export
+- security.roles.manage
+- audit.events.view
+- system.configuration.manage
+
+Support independent permissions for:
+- View.
+- Create.
+- Edit.
+- Delete where appropriate.
+- Submit.
+- Approve.
+- Reject.
+- Post.
+- Reverse.
+- Export.
+- Import.
+- Configure.
+- Manage users and roles.
+
+Also support data scopes:
+- Organization.
+- Legal entity.
+- Branch.
+- Department.
+- Warehouse.
+- Project.
+- Assigned records.
+- Approved custom scopes.
+
+Create configurable roles such as:
+- Platform Administrator.
+- Company Owner.
+- CEO or Director.
+- Finance Manager.
+- Accountant.
+- Procurement Manager.
+- Procurement Officer.
+- Warehouse Manager.
+- Warehouse Officer.
+- Sales Manager.
+- Sales Representative.
+- HR Manager.
+- HR Officer.
+- Payroll Specialist.
+- Department Manager.
+- Project Manager.
+- Internal Auditor.
+- Read-Only User.
+
+These roles must be editable by authorized administrators. They must not be hardcoded as the only possible roles.
+
+Implement an administration interface where authorized users can:
+- Create, rename, and deactivate roles.
+- Assign permissions to roles.
+- Assign roles to users.
+- Set organization and resource scopes.
+- Configure approval limits.
+- Review role assignments.
+- Revoke access.
+- View permission-change history.
+
+Use deny-by-default authorization.
+
+All protected operations must be checked on the server or trusted backend. Hiding a menu item or button is only a user-interface convenience, never the security boundary.
+
+Never allow a normal administrator to grant themselves unrestricted privileges through an unvalidated request. Protect platform-level and organization-level administrative privileges separately.
+
+## 6. AUTHENTICATION AND SESSION SECURITY
+
+Implement:
+- Secure sign-in.
+- Sign-out.
+- Password reset through Firebase-supported mechanisms.
+- Email verification.
+- User invitations.
+- Account activation and deactivation.
+- Session expiration and revocation where supported.
+- Multi-factor authentication where supported.
+- Secure handling of authentication errors.
+- Login and suspicious-access event logging.
+- Rate limiting for sensitive operations.
+- Server-side verification of authentication tokens.
+
+Use Firebase Authentication for identity, but distinguish authenticated identity from authorization. A signed-in user must not automatically gain access to company records.
+
+Do not store passwords or privileged credentials in Firestore.
+
+Implement protected routes and backend authorization checks.
+
+## 7. WORKFLOW AND APPROVAL ENGINE
+
+Build a reusable workflow engine rather than separate hardcoded approval logic in every module.
+
+Create models for:
+- workflow_definitions
+- workflow_versions
+- workflow_steps
+- workflow_instances
+- approval_requests
+- approval_actions
+- workflow_assignments
+- escalation_rules
+
+Support:
+- Draft.
+- Submitted.
+- Under review.
+- Approved.
+- Rejected.
+- Returned for correction.
+- Cancelled.
+- Completed.
+
+Support configurable sequential approvals, eligible parallel approvals where appropriate, spending thresholds, departmental approval, escalation, rejection reasons, and approval deadlines.
+
+Example purchase workflow:
+1. Employee creates a purchase request.
+2. Department manager reviews the request.
+3. Procurement obtains supplier quotations.
+4. An authorized budget owner approves according to configured policy.
+5. Warehouse confirms receipt of goods.
+6. Finance performs appropriate purchase order, goods receipt, and invoice matching.
+7. An authorized accounting process records the financial transaction.
+8. Relevant audit events preserve the workflow history.
+
+Prevent users from approving their own requests when separation-of-duties policy prohibits it.
+
+The backend must validate workflow transitions and approver eligibility. A client must never be able to set an approval status directly to Approved without passing through the trusted workflow engine.
+
+## 8. FINANCE AND ACCOUNTING MODULE
+
+Create a finance module with:
+
+- Chart of accounts.
+- Account categories and hierarchies.
+- Fiscal years and accounting periods.
+- Journal entries and journal lines.
+- General ledger.
+- Accounts payable.
+- Accounts receivable.
+- Customer invoices.
+- Supplier invoices.
+- Credit notes and debit notes.
+- Payments and receipts.
+- Expense management.
+- Cash and bank accounts.
+- Bank reconciliation.
+- Budgeting and budget controls.
+- Cost centers.
+- Fixed asset accounting.
+- Depreciation.
+- Trial balance.
+- Income statement.
+- Balance sheet.
+- Cash flow reporting.
+- General ledger reports.
+- Financial period closing.
+
+Use explicit transaction states and controlled posting.
+
+Financial invariants:
+- Every posted journal entry must balance.
+- Use exact decimal types in the production financial database.
+- Do not use floating-point arithmetic for authoritative monetary calculations.
+- Use controlled reversal and adjustment entries instead of silently editing posted journals.
+- Prevent posting into closed accounting periods.
+- Preserve source-document references.
+- Maintain transaction currency and exchange-rate information where applicable.
+- Separate invoice issuance, payment settlement, and accounting posting.
+- Record actor, timestamp, approval and posting references.
+
+For the Firebase prototype, demonstrate the workflows with validated sample data and clearly mark any financial functionality that still needs a transactional PostgreSQL backend.
+
+Never label a financial workflow production-ready until its integrity rules and concurrency behavior have been tested.
+
+## 9. PROCUREMENT AND SUPPLIER MANAGEMENT
+
+Implement:
+- Supplier directory.
+- Supplier contacts and registration details.
+- Purchase requests.
+- Supplier quotations.
+- Quotation comparison.
+- Purchase orders.
+- Approval workflows.
+- Goods receipts.
+- Supplier invoice matching.
+- Purchase returns.
+- Supplier performance reports.
+- Procurement spending reports.
+
+Integrate procurement with inventory and finance through explicit record references and validated business events.
+
+Do not automatically treat an order as received or an invoice as paid.
+
+## 10. INVENTORY AND WAREHOUSE MANAGEMENT
+
+Implement:
+- Product and service catalog.
+- Product categories.
+- SKU and barcode fields.
+- Units of measure.
+- Multiple warehouses.
+- Stock locations.
+- Stock receipts.
+- Stock issues.
+- Transfers.
+- Stock adjustments.
+- Stock counts.
+- Batch and serial tracking where required.
+- Reorder levels.
+- Stock reservations.
+- Inventory valuation.
+- Inventory movement history.
+- Expiry tracking where applicable.
+
+Maintain stock movement records and prevent unauthorized or inconsistent adjustments.
+
+Use a trusted backend transaction for production stock operations. Do not rely on a sequence of independent browser writes for inventory transfers.
+
+## 11. SALES AND CRM
+
+Implement:
+- Customer directory.
+- Contacts and addresses.
+- Leads.
+- Opportunities.
+- Customer interactions.
+- Quotations.
+- Sales orders.
+- Delivery records.
+- Customer invoices.
+- Receipts and payment references.
+- Sales returns.
+- Sales pipeline.
+- Sales performance reports.
+- Customer account history.
+
+Integrate sales with inventory and finance using explicit workflows and authorization.
+
+## 12. HUMAN RESOURCES
+
+Implement:
+- Employee profiles.
+- Employment contracts.
+- Organization and department assignments.
+- Job positions.
+- Attendance.
+- Leave requests and balances.
+- Employee documents.
+- Recruitment.
+- Performance reviews.
+- Training records.
+- Employee transfers.
+- Offboarding.
+- HR reports.
+
+Protect employee records and restrict sensitive personal information to authorized HR users.
+
+Do not expose payroll data or confidential employee information through general employee-directory permissions.
+
+## 13. PAYROLL
+
+Implement a configurable payroll architecture with:
+- Payroll periods.
+- Employee compensation components.
+- Allowances and deductions.
+- Gross-to-net calculations.
+- Overtime configuration where applicable.
+- Tax and pension rule configuration.
+- Payroll review and approval.
+- Payslip generation.
+- Payroll accounting integration.
+- Payroll audit history.
+
+Do not hardcode tax rates, pension rates, thresholds, or legal rules as permanent constants.
+
+Represent jurisdiction-specific rules with effective dates, versions, and authorized updates.
+
+Mark unverified Ethiopian payroll calculations as requiring professional validation before production use.
+
+Payroll execution and approval must be restricted to specifically authorized roles.
+
+## 14. PROJECTS, ASSETS, AND OPERATIONS
+
+Projects:
+- Projects.
+- Tasks and milestones.
+- Budgets.
+- Resource assignments.
+- Timesheets.
+- Project expenses.
+- Project profitability.
+
+Fixed assets:
+- Asset register.
+- Asset locations.
+- Custodians.
+- Depreciation schedules.
+- Transfers.
+- Disposal.
+- Maintenance history.
+
+Operations:
+- Work orders.
+- Service requests.
+- Maintenance schedules.
+- Task assignments.
+- Completion records.
+
+Ensure that project and asset records connect to appropriate financial and operational records.
+
+## 15. DOCUMENT MANAGEMENT
+
+Support:
+- Upload and download.
+- Document categories.
+- Document versions.
+- Metadata.
+- Access policies.
+- Record attachments.
+- Retention configuration.
+- Controlled deletion.
+- Document access history.
+
+Use secure object storage for files rather than embedding large file contents in Firestore.
+
+Generate short-lived authorized download links where supported. Verify access to the associated business record before granting access to its attachments.
+
+Validate file type and size. Do not trust filenames or client-supplied MIME types. Never expose private documents through public storage rules.
+
+## 16. AUDIT AND ACTIVITY HISTORY
+
+Create a centralized audit system.
+
+Record relevant events including:
+- Record creation and modification.
+- Approval and rejection.
+- Financial posting and reversal.
+- Stock adjustment and transfer.
+- User and role changes.
+- Permission changes.
+- Exports and sensitive document access.
+- Security-related events.
+- Configuration changes.
+
+An audit event should contain appropriate fields such as:
+- Event identifier.
+- Organization identifier.
+- Actor identifier.
+- Action.
+- Resource type.
+- Resource identifier.
+- Timestamp.
+- Outcome.
+- Correlation identifier.
+- Relevant before-and-after values or a controlled change summary.
+
+Never record passwords, authentication tokens, private credentials, or unnecessary sensitive data.
+
+Do not allow ordinary users to modify or delete audit history.
+
+For production, use append-only permissions, protected audit storage, integrity checks, and independently controlled archives where appropriate.
+
+## 17. DASHBOARDS AND REPORTING
+
+Create dashboards appropriate to each authorized role.
+
+Executive dashboard:
+- Revenue and expenses.
+- Cash position.
+- Profitability.
+- Outstanding receivables and payables.
+- Budget performance.
+- Inventory valuation.
+- Procurement activity.
+- Operational KPIs.
+
+Finance dashboard:
+- General ledger summaries.
+- Receivables and payables.
+- Unreconciled transactions.
+- Period closing status.
+- Financial statements.
+
+Procurement dashboard:
+- Pending requests.
+- Approval queues.
+- Purchase orders.
+- Supplier performance.
+- Spending by department.
+
+Inventory dashboard:
+- Stock levels.
+- Low-stock alerts.
+- Stock movement.
+- Warehouse transfers.
+- Inventory valuation.
+
+HR dashboard:
+- Employee counts.
+- Leave requests.
+- Attendance summaries.
+- Authorized payroll status.
+
+Users must only see metrics derived from records they are permitted to access. Aggregated reports must not leak restricted salary, customer, or financial information.
+
+Provide CSV or spreadsheet exports only after permission checks.
+
+## 18. ETHIOPIAN LOCALIZATION
+
+Build localization as a first-class feature.
+
+Initial requirements:
+- Ethiopian Birr (ETB).
+- English interface.
+- Amharic translation support.
+- Architecture ready for Afaan Oromo and additional languages.
+- Gregorian dates and configurable Ethiopian calendar display.
+- Configurable fiscal-year settings.
+- Ethiopian addresses and telephone-number fields.
+- TIN and other applicable tax registration fields.
+- Configurable Ethiopian tax and payroll rules.
+- Country-specific invoice templates.
+- Localization of number, date, and currency formats.
+
+Do not mix display formatting with stored transaction values.
+
+Use a consistent internal date representation, such as ISO dates and UTC timestamps, while preserving the appropriate business timezone for financial and audit events.
+
+Make tax and payroll rules effective-dated and configurable. Verify all applicable current Ethiopian tax, invoicing, employment, and data-protection requirements before representing the system as compliant.
+
+Prepare the architecture for future:
+- US GAAP and IFRS reporting configurations.
+- Other currencies.
+- Country-specific tax engines.
+- Additional payroll jurisdictions.
+- Localized invoice templates.
+- Country-specific privacy and retention policies.
+
+## 19. FIRESTORE DATA DESIGN AND SECURITY
+
+Design the initial Firestore data model carefully.
+
+Suggested top-level collections:
+- users
+- organizations
+- organizationMemberships
+- platformRoles
+- permissionDefinitions
+- notifications
+
+Suggested organization-scoped structure:
+- organizations/{organizationId}/settings
+- organizations/{organizationId}/branches
+- organizations/{organizationId}/departments
+- organizations/{organizationId}/roles
+- organizations/{organizationId}/roleAssignments
+- organizations/{organizationId}/workflowDefinitions
+- organizations/{organizationId}/workflowInstances
+- organizations/{organizationId}/auditEvents
+- organizations/{organizationId}/customers
+- organizations/{organizationId}/suppliers
+- organizations/{organizationId}/products
+- organizations/{organizationId}/purchaseRequests
+- organizations/{organizationId}/purchaseOrders
+- organizations/{organizationId}/goodsReceipts
+- organizations/{organizationId}/invoices
+- organizations/{organizationId}/notifications
+
+Adjust the collection structure when justified by query patterns and data relationships.
+
+Do not assume that nested collections automatically inherit secure authorization.
+
+Create and test restrictive Firestore Security Rules:
+- Deny access by default.
+- Verify the authenticated identity.
+- Verify active organization membership.
+- Restrict writes by operation and resource.
+- Prevent unauthorized changes to organization ownership and privileged fields.
+- Restrict access to confidential HR and payroll collections.
+- Prevent ordinary clients from writing audit events, approved financial postings, privileged role assignments, or workflow completion statuses.
+- Prevent cross-organization data access.
+- Validate document structure and allowed fields for client-accessible writes.
+
+Privileged server operations must use trusted backend authorization. Remember that Firebase Admin SDK access bypasses Firestore Security Rules, so backend code must enforce the relevant policies independently.
+
+Create Firebase Emulator tests for authentication, Firestore rules, tenant isolation, role escalation attempts, and unauthorized access.
+
+Do not use permissive production rules such as allowing every authenticated user to read and write all data.
+
+## 20. PRODUCTION BACKEND AND FINANCIAL INTEGRITY
+
+Create a documented migration path to a trusted backend API and PostgreSQL.
+
+The production architecture must support:
+- Transactional financial posting.
+- Concurrency-safe stock operations.
+- Database constraints and foreign keys.
+- Idempotent requests.
+- Reliable background processing.
+- Transactional outbox events.
+- Controlled migrations.
+- Structured logging.
+- Health checks.
+- Backup and restore.
+- Rate limiting.
+- Secure secret management.
+
+Use a repository or domain-service abstraction so the frontend is not coupled to the physical database implementation.
+
+Never simulate a successful transaction if persistence or authorization fails.
+
+For sensitive financial operations, require server-side validation, approval state verification, database transaction boundaries, and audit recording.
+
+## 21. SELF-HOSTED DEPLOYMENT READINESS
+
+Although Firebase services remain managed services, prepare the application for customer-controlled deployment.
+
+Create:
+- Dockerfiles where compatible.
+- A Docker Compose configuration for the application and supporting services.
+- Environment variable examples without real secrets.
+- Health endpoints.
+- Database migration documentation for the PostgreSQL production adapter.
+- Backup and restore scripts or clearly documented procedures.
+- Reverse-proxy configuration examples.
+- HTTPS setup documentation.
+- Firewall and network isolation guidance.
+- Logging and monitoring instructions.
+- Versioned upgrade procedures.
+- Installation and troubleshooting documentation.
+
+Document which features require managed Firebase services and which can run on customer-controlled infrastructure.
+
+Do not claim full self-hosting while the application depends on Firebase Authentication or Cloud Firestore. Keep those dependencies behind replaceable interfaces and describe the migration steps for customers requiring a fully self-hosted identity and data stack.
+
+## 22. TESTING AND QUALITY REQUIREMENTS
+
+Create tests for:
+- Authentication.
+- Permission checks.
+- Tenant isolation.
+- Branch and department scopes.
+- Role assignment and revocation.
+- Approval limits.
+- Separation of duties.
+- Invalid workflow transitions.
+- Financial balancing.
+- Closed-period restrictions.
+- Inventory consistency.
+- Duplicate request handling.
+- Document access.
+- Audit event generation.
+- Firestore Security Rules.
+- Application errors and recovery.
+
+Include negative authorization tests, not just successful workflows.
+
+Verify that unauthorized users cannot call protected APIs directly, manipulate document IDs, assign themselves higher roles, approve their own restricted transactions, or access confidential records through exports.
+
+Use synthetic sample data only. Do not insert real personal, financial, or authentication data into demonstrations.
+
+## 23. INITIAL IMPLEMENTATION PRIORITIES
+
+Implement in this order:
+
+PHASE 1:
+- Project structure.
+- Authentication.
+- Organization setup.
+- Memberships.
+- Roles and granular permissions.
+- Protected navigation.
+- Audit infrastructure.
+- Responsive dashboard.
+- Firebase configuration and rules.
+- Emulator tests.
+- Deployment documentation.
+
+PHASE 2:
+- Chart of accounts.
+- Fiscal periods.
+- Journal entry drafts and validation.
+- Approval workflow.
+- Customers and suppliers.
+- Basic invoices and expenses.
+- Financial reports.
+- PostgreSQL production adapter design.
+
+PHASE 3:
+- Procurement.
+- Purchase orders.
+- Goods receipts.
+- Inventory.
+- Stock movements.
+- Sales and order workflows.
+- Finance integration.
+
+PHASE 4:
+- HR.
+- Payroll.
+- Projects.
+- Assets.
+- Document management.
+- Advanced reports.
+
+PHASE 5:
+- Security assessment.
+- Performance testing.
+- Backup and restore drills.
+- Ethiopian localization validation.
+- Customer pilot.
+- International expansion readiness.
+
+Do not generate all modules as disconnected mockups and declare the ERP complete.
+
+Implement the first phase fully before moving on. Preserve existing working functionality during subsequent upgrades.
+
+## 24. FINAL DELIVERY REQUIREMENTS
+
+Deliver:
+1. A working application with a coherent visual design.
+2. A complete navigation structure for all planned modules.
+3. A functional initial implementation of Phase 1.
+4. Firebase initialization and environment configuration.
+5. Firestore collection design and restrictive security rules.
+6. Authentication and organization membership management.
+7. Role and permission administration.
+8. Protected backend operations.
+9. Audit event infrastructure.
+10. Sample data clearly labeled as demonstration data.
+11. Automated security and functional tests.
+12. Documentation explaining setup, environment variables, Firebase configuration, local development, deployment, backups, and known limitations.
+13. A phased implementation checklist.
+14. A list of unfinished or mocked features.
+15. A documented plan for PostgreSQL-based production financial transactions and fully self-hosted deployment.
+
+Do not invent Firebase credentials or claim that the app is connected to a project unless the connection has actually been completed and tested.
+
+If credentials or Firebase project configuration are missing, provide the exact setup steps and continue with the portions that can be built independently.
+
+Start by establishing the application architecture, project structure, design system, authentication, organization isolation, role and permission engine, and audit infrastructure.
+
+Then implement Phase 1 end to end, run the available tests, fix errors, and report what is genuinely working and what remains incomplete.
+
+Prioritize correctness, security, maintainability, data integrity, and real business functionality over visual demonstrations or an unnecessarily large number of generated files.

@@ -1,0 +1,1599 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Hardened Global Primitive Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMembershipId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 256 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function validPermissionKeys() {
+      return [
+        'organization.settings.view', 'organization.settings.configure', 'organization.create',
+        'security.users.view', 'security.users.manage', 'security.roles.view', 'security.roles.manage', 'security.access_review.manage',
+        'workflow.request.view', 'workflow.request.submit', 'workflow.request.approve', 'workflow.definition.configure',
+        'audit.events.view', 'audit.events.export',
+        'finance.invoice.view', 'finance.invoice.create', 'finance.invoice.edit', 'finance.invoice.submit',
+        'finance.invoice.approve', 'finance.journal.post', 'finance.journal.reverse', 'finance.period.close',
+        'procurement.purchase.view', 'procurement.purchase.create', 'procurement.purchase.approve',
+        'inventory.stock.view', 'inventory.stock.transfer', 'inventory.stock.adjust',
+        'sales.order.view', 'sales.order.create', 'sales.order.approve',
+        'hr.employee.view', 'hr.employee.edit', 'hr.confidential.view',
+        'payroll.view', 'payroll.run', 'payroll.approve',
+        'projects.view', 'projects.manage',
+        'assets.view', 'assets.manage',
+        'documents.view', 'documents.manage',
+        'reports.view', 'reports.export',
+        'notifications.view',
+        'system.configuration.manage'
+      ].toSet();
+    }
+
+    function isPlatformAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'yoftaheyoseph5@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function membershipDoc(orgId) {
+      return get(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid));
+    }
+
+    function hasActiveMembership(orgId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/organizationMemberships/$(orgId + '_' + request.auth.uid)) &&
+        membershipDoc(orgId).data.status == 'active' &&
+        membershipDoc(orgId).data.organizationId == orgId &&
+        membershipDoc(orgId).data.userId == request.auth.uid;
+    }
+
+    function roleDoc(orgId, roleId) {
+      return get(/databases/$(database)/documents/organizations/$(orgId)/roles/$(roleId));
+    }
+
+    function activeRoleDoc(orgId) {
+      return roleDoc(orgId, membershipDoc(orgId).data.roleId);
+    }
+
+    function hasOrgPermission(orgId, perm) {
+      return hasActiveMembership(orgId) &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/roles/$(membershipDoc(orgId).data.roleId)) &&
+        activeRoleDoc(orgId).data.status == 'active' &&
+        perm in activeRoleDoc(orgId).data.permissions;
+    }
+
+    function isOrgAdmin(orgId) {
+      return isPlatformAdmin() || (
+        hasActiveMembership(orgId) &&
+        membershipDoc(orgId).data.isOrgAdmin == true &&
+        hasOrgPermission(orgId, 'security.roles.manage')
+      );
+    }
+
+    function isHrAuthorized(orgId) {
+      return isPlatformAdmin() || (
+        hasActiveMembership(orgId) &&
+        membershipDoc(orgId).data.isHrAuthorized == true &&
+        hasOrgPermission(orgId, 'hr.confidential.view')
+      );
+    }
+
+    // Verifies that an Org Admin assigning a role cannot escalate privileges, bypass caps, or forge boolean gates
+    function isValidNonPlatformRoleAssignment(orgId, data) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)/roles/$(data.roleId)) &&
+        roleDoc(orgId, data.roleId).data.status == 'active' &&
+        roleDoc(orgId, data.roleId).data.isPlatformLevel == false &&
+        data.approvalLimitMinor <= roleDoc(orgId, data.roleId).data.maxApprovalLimitMinor &&
+        data.isOrgAdmin == ('security.roles.manage' in roleDoc(orgId, data.roleId).data.permissions) &&
+        data.isHrAuthorized == ('hr.confidential.view' in roleDoc(orgId, data.roleId).data.permissions) &&
+        roleDoc(orgId, data.roleId).data.permissions.toSet().difference(activeRoleDoc(orgId).data.permissions.toSet()).size() == 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Pillar 2: Validation Blueprints (Anti-Update-Gap & Total Array Guarding)
+    // -------------------------------------------------------------------------
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'status', 'preferredLocale', 'preferredCalendar', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'status', 'preferredLocale', 'preferredCalendar', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        data.status in ['active', 'invited', 'suspended'] &&
+        data.preferredLocale in ['en', 'am', 'om'] &&
+        data.preferredCalendar in ['gregorian', 'ethiopian'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'address', 'tinNumber', 'mfaEnrolled', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+        (!('tinNumber' in data) || (data.tinNumber is string && data.tinNumber.size() <= 32)) &&
+        (!('mfaEnrolled' in data) || data.mfaEnrolled is bool) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data, orgId) {
+      return data.keys().hasAll([
+          'id', 'name', 'legalName', 'countryCode', 'currencyCode', 'calendarMode',
+          'fiscalYearStartMonth', 'brandingName', 'brandingMonogram', 'ownerId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'legalName', 'tinNumber', 'vatNumber', 'countryCode', 'currencyCode', 'calendarMode',
+          'fiscalYearStartMonth', 'brandingName', 'brandingMonogram', 'ownerId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == orgId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.legalName is string && data.legalName.size() >= 2 && data.legalName.size() <= 180 &&
+        (!('tinNumber' in data) || (data.tinNumber is string && data.tinNumber.size() <= 32)) &&
+        (!('vatNumber' in data) || (data.vatNumber is string && data.vatNumber.size() <= 32)) &&
+        data.countryCode in ['ET', 'US', 'DE', 'GB', 'KE'] &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.calendarMode in ['gregorian', 'ethiopian'] &&
+        data.fiscalYearStartMonth is int && data.fiscalYearStartMonth >= 1 && data.fiscalYearStartMonth <= 12 &&
+        data.brandingName is string && data.brandingName.size() >= 2 && data.brandingName.size() <= 80 &&
+        data.brandingMonogram is string && data.brandingMonogram.size() >= 1 && data.brandingMonogram.size() <= 4 &&
+        isValidId(data.ownerId) &&
+        data.status in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMembership(data, membershipId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'userId', 'displayName', 'roleId', 'roleName',
+          'isOrgAdmin', 'isHrAuthorized', 'scopeType', 'approvalLimitMinor', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'userId', 'displayName', 'roleId', 'roleName',
+          'isOrgAdmin', 'isHrAuthorized', 'scopeType', 'scopeId', 'approvalLimitMinor', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == membershipId &&
+        data.id == data.organizationId + '_' + data.userId &&
+        isValidId(data.organizationId) &&
+        isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        isValidId(data.roleId) &&
+        data.roleName is string && data.roleName.size() >= 2 && data.roleName.size() <= 120 &&
+        data.isOrgAdmin is bool &&
+        data.isHrAuthorized is bool &&
+        data.scopeType in ['organization', 'legal_entity', 'branch', 'department', 'warehouse', 'project', 'assigned'] &&
+        (!('scopeId' in data) || (data.scopeId is string && data.scopeId.size() <= 128)) &&
+        data.approvalLimitMinor is int && data.approvalLimitMinor >= 0 && data.approvalLimitMinor <= 100000000000 &&
+        data.status in ['active', 'invited', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrgMemberRecord(data, orgId, memberId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'userId', 'displayName', 'roleId', 'roleName',
+          'isOrgAdmin', 'isHrAuthorized', 'scopeType', 'approvalLimitMinor', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'userId', 'displayName', 'roleId', 'roleName',
+          'isOrgAdmin', 'isHrAuthorized', 'scopeType', 'scopeId', 'approvalLimitMinor', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == memberId &&
+        data.userId == memberId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        isValidId(data.roleId) &&
+        data.roleName is string && data.roleName.size() >= 2 && data.roleName.size() <= 120 &&
+        data.isOrgAdmin is bool &&
+        data.isHrAuthorized is bool &&
+        data.scopeType in ['organization', 'legal_entity', 'branch', 'department', 'warehouse', 'project', 'assigned'] &&
+        (!('scopeId' in data) || (data.scopeId is string && data.scopeId.size() <= 128)) &&
+        data.approvalLimitMinor is int && data.approvalLimitMinor >= 0 && data.approvalLimitMinor <= 100000000000 &&
+        data.status in ['active', 'invited', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data, orgId, branchId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'code', 'name', 'region', 'city', 'isHeadquarters', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'code', 'name', 'region', 'city', 'phone', 'isHeadquarters', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == branchId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.region is string && data.region.size() >= 2 && data.region.size() <= 80 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        data.isHeadquarters is bool &&
+        data.status in ['active', 'inactive'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDepartment(data, orgId, deptId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'branchId', 'code', 'name', 'costCenterCode', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'branchId', 'code', 'name', 'costCenterCode', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == deptId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        isValidId(data.branchId) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.costCenterCode is string && data.costCenterCode.size() >= 2 && data.costCenterCode.size() <= 32 &&
+        data.status in ['active', 'inactive'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRole(data, orgId, roleId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'name', 'description', 'isSystem', 'isPlatformLevel', 'status', 'permissions', 'maxApprovalLimitMinor', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'name', 'description', 'isSystem', 'isPlatformLevel', 'status', 'permissions', 'maxApprovalLimitMinor', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == roleId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.isSystem is bool &&
+        data.isPlatformLevel is bool &&
+        data.status in ['active', 'inactive'] &&
+        data.permissions is list && data.permissions.size() <= 80 &&
+        data.permissions.toSet().hasOnly(validPermissionKeys()) &&
+        data.maxApprovalLimitMinor is int && data.maxApprovalLimitMinor >= 0 && data.maxApprovalLimitMinor <= 100000000000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflowDefinition(data, orgId, workflowId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'code', 'name', 'module', 'version', 'requireSeparationOfDuties', 'thresholdMinor', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'code', 'name', 'module', 'version', 'requireSeparationOfDuties', 'thresholdMinor', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == workflowId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.module in ['finance', 'procurement', 'inventory', 'sales', 'hr', 'payroll', 'projects', 'assets'] &&
+        data.version is int && data.version >= 1 && data.version <= 100 &&
+        data.requireSeparationOfDuties is bool &&
+        data.thresholdMinor is int && data.thresholdMinor >= 0 && data.thresholdMinor <= 100000000000 &&
+        data.status in ['active', 'archived'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflowInstance(data, orgId, instanceId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'workflowDefinitionId', 'module', 'resourceType', 'resourceId',
+          'title', 'requesterId', 'requesterName', 'amountMinor', 'currencyCode', 'status', 'currentStep', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'workflowDefinitionId', 'module', 'resourceType', 'resourceId',
+          'title', 'requesterId', 'requesterName', 'branchId', 'departmentId', 'amountMinor', 'currencyCode',
+          'status', 'currentStep', 'decisionBy', 'decisionReason', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == instanceId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        isValidId(data.workflowDefinitionId) &&
+        data.module is string && data.module.size() >= 2 && data.module.size() <= 40 &&
+        data.resourceType is string && data.resourceType.size() >= 2 && data.resourceType.size() <= 64 &&
+        data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 180 &&
+        isValidId(data.requesterId) &&
+        data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 120 &&
+        (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128)) &&
+        (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 128)) &&
+        data.amountMinor is int && data.amountMinor >= 0 && data.amountMinor <= 100000000000 &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.status in ['draft', 'submitted', 'under_review', 'approved', 'rejected', 'returned', 'cancelled', 'completed'] &&
+        data.currentStep is int && data.currentStep >= 1 && data.currentStep <= 10 &&
+        (!('decisionBy' in data) || (data.decisionBy is string && data.decisionBy.size() <= 128)) &&
+        (!('decisionReason' in data) || (data.decisionReason is string && data.decisionReason.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data, orgId, eventId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'actorId', 'actorName', 'action', 'resourceType', 'resourceId',
+          'outcome', 'correlationId', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'actorId', 'actorName', 'action', 'resourceType', 'resourceId',
+          'outcome', 'correlationId', 'summary', 'createdAt'
+        ]) &&
+        data.id == eventId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.actorId == request.auth.uid &&
+        data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 120 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.resourceType is string && data.resourceType.size() >= 2 && data.resourceType.size() <= 64 &&
+        data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128 &&
+        data.outcome in ['success', 'denied', 'failure'] &&
+        data.correlationId is string && data.correlationId.size() >= 4 && data.correlationId.size() <= 64 &&
+        data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 500 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidJournalEntry(data, orgId, entryId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'fiscalPeriodId', 'entryNumber', 'description', 'currencyCode',
+          'totalDebitMinor', 'totalCreditMinor', 'status', 'sourceDocRef', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'fiscalPeriodId', 'entryNumber', 'description', 'currencyCode',
+          'totalDebitMinor', 'totalCreditMinor', 'status', 'sourceDocRef', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == entryId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.fiscalPeriodId is string && data.fiscalPeriodId.size() >= 2 && data.fiscalPeriodId.size() <= 64 &&
+        data.entryNumber is string && data.entryNumber.size() >= 2 && data.entryNumber.size() <= 40 &&
+        data.description is string && data.description.size() >= 3 && data.description.size() <= 300 &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.totalDebitMinor is int && data.totalDebitMinor > 0 && data.totalDebitMinor <= 100000000000 &&
+        data.totalCreditMinor is int && data.totalCreditMinor == data.totalDebitMinor &&
+        data.status in ['draft', 'submitted', 'posted', 'reversed'] &&
+        data.sourceDocRef is string && data.sourceDocRef.size() >= 1 && data.sourceDocRef.size() <= 80 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHrConfidential(data, orgId, empId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'employeeCode', 'baseSalaryMinor', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'employeeCode', 'baseSalaryMinor', 'tinNumber', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == empId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.employeeCode is string && data.employeeCode.size() >= 2 && data.employeeCode.size() <= 32 &&
+        data.baseSalaryMinor is int && data.baseSalaryMinor >= 0 && data.baseSalaryMinor <= 10000000000 &&
+        (!('tinNumber' in data) || (data.tinNumber is string && data.tinNumber.size() <= 32)) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentRecord(data, orgId, docId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'title', 'module', 'linkedResourceId', 'storagePath',
+          'mimeType', 'sizeBytes', 'isConfidential', 'status', 'uploadedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'title', 'module', 'linkedResourceId', 'storagePath',
+          'mimeType', 'sizeBytes', 'isConfidential', 'status', 'uploadedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == docId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.module in ['finance', 'procurement', 'inventory', 'sales', 'hr', 'payroll', 'projects', 'assets', 'documents'] &&
+        isValidId(data.linkedResourceId) &&
+        data.storagePath is string && data.storagePath.size() >= 8 && data.storagePath.size() <= 300 &&
+        data.storagePath.matches('^orgs/' + orgId + '/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+\\.[a-zA-Z0-9]+$') &&
+        data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] &&
+        data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 26214400 &&
+        data.isConfidential is bool &&
+        data.status in ['active', 'archived'] &&
+        isValidId(data.uploadedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasAll(['id', 'userId', 'organizationId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'organizationId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        data.id == notificationId &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isValidId(data.organizationId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 400 &&
+        data.category in ['approval', 'security', 'finance', 'system'] &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function canReceiveGoods(orgId) {
+      return isPlatformAdmin() ||
+        hasOrgPermission(orgId, 'inventory.stock.transfer') ||
+        hasOrgPermission(orgId, 'inventory.stock.adjust') ||
+        hasOrgPermission(orgId, 'procurement.purchase.create');
+    }
+
+    function isValidSupplier(data, orgId, supplierId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'code', 'name', 'tinNumber', 'vatRegistered',
+          'email', 'phone', 'city', 'paymentTermsDays', 'bankName', 'bankAccountMasked',
+          'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'code', 'name', 'tinNumber', 'vatRegistered',
+          'email', 'phone', 'city', 'paymentTermsDays', 'bankName', 'bankAccountMasked',
+          'status', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == supplierId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.tinNumber is string && data.tinNumber.size() >= 6 && data.tinNumber.size() <= 32 &&
+        data.vatRegistered is bool &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 32 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+        data.paymentTermsDays is int && data.paymentTermsDays >= 0 && data.paymentTermsDays <= 180 &&
+        data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 100 &&
+        data.bankAccountMasked is string && data.bankAccountMasked.size() >= 4 && data.bankAccountMasked.size() <= 40 &&
+        data.status in ['active', 'on_hold', 'inactive'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseRequisition(data, orgId, reqId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'requisitionNumber', 'title', 'justification',
+          'supplierId', 'supplierName', 'branchId', 'departmentId', 'costCenterCode',
+          'currencyCode', 'lines', 'subtotalMinor', 'vatRateBps', 'vatMinor', 'totalMinor',
+          'requesterId', 'requesterName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'requisitionNumber', 'title', 'justification',
+          'supplierId', 'supplierName', 'branchId', 'departmentId', 'costCenterCode',
+          'currencyCode', 'lines', 'subtotalMinor', 'vatRateBps', 'vatMinor', 'totalMinor',
+          'requesterId', 'requesterName', 'status', 'workflowInstanceId', 'approvedBy',
+          'approvedByName', 'approvedAt', 'decisionReason', 'convertedPoId', 'idempotencyKey',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == reqId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.requisitionNumber is string && data.requisitionNumber.size() >= 3 && data.requisitionNumber.size() <= 40 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 180 &&
+        data.justification is string && data.justification.size() >= 3 && data.justification.size() <= 400 &&
+        isValidId(data.supplierId) &&
+        data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160 &&
+        isValidId(data.branchId) &&
+        isValidId(data.departmentId) &&
+        data.costCenterCode is string && data.costCenterCode.size() >= 2 && data.costCenterCode.size() <= 32 &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 30 &&
+        data.subtotalMinor is int && data.subtotalMinor > 0 && data.subtotalMinor <= 100000000000 &&
+        data.vatRateBps is int && data.vatRateBps >= 0 && data.vatRateBps <= 3000 &&
+        data.vatMinor is int && data.vatMinor >= 0 && data.vatMinor <= 30000000000 &&
+        data.totalMinor is int && data.totalMinor == data.subtotalMinor + data.vatMinor &&
+        isValidId(data.requesterId) &&
+        data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 120 &&
+        data.status in ['draft', 'submitted', 'approved', 'rejected', 'converted', 'cancelled'] &&
+        (!('workflowInstanceId' in data) || (data.workflowInstanceId is string && data.workflowInstanceId.size() <= 128)) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128)) &&
+        (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120)) &&
+        (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 64)) &&
+        (!('decisionReason' in data) || (data.decisionReason is string && data.decisionReason.size() <= 500)) &&
+        (!('convertedPoId' in data) || (data.convertedPoId is string && data.convertedPoId.size() <= 128)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 96)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseOrder(data, orgId, poId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'poNumber', 'requisitionId', 'requisitionNumber',
+          'supplierId', 'supplierName', 'branchId', 'departmentId', 'costCenterCode',
+          'currencyCode', 'lines', 'subtotalMinor', 'vatRateBps', 'vatMinor', 'totalMinor',
+          'status', 'issuedBy', 'issuedByName', 'issuedAt', 'expectedDeliveryDate',
+          'grnIds', 'invoiceIds', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'poNumber', 'requisitionId', 'requisitionNumber',
+          'supplierId', 'supplierName', 'branchId', 'departmentId', 'costCenterCode',
+          'currencyCode', 'lines', 'subtotalMinor', 'vatRateBps', 'vatMinor', 'totalMinor',
+          'status', 'issuedBy', 'issuedByName', 'issuedAt', 'expectedDeliveryDate',
+          'grnIds', 'invoiceIds', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == poId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.poNumber is string && data.poNumber.size() >= 3 && data.poNumber.size() <= 40 &&
+        isValidId(data.requisitionId) &&
+        data.requisitionNumber is string && data.requisitionNumber.size() >= 3 && data.requisitionNumber.size() <= 40 &&
+        isValidId(data.supplierId) &&
+        data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160 &&
+        isValidId(data.branchId) &&
+        isValidId(data.departmentId) &&
+        data.costCenterCode is string && data.costCenterCode.size() >= 2 && data.costCenterCode.size() <= 32 &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 30 &&
+        data.subtotalMinor is int && data.subtotalMinor > 0 && data.subtotalMinor <= 100000000000 &&
+        data.vatRateBps is int && data.vatRateBps >= 0 && data.vatRateBps <= 3000 &&
+        data.vatMinor is int && data.vatMinor >= 0 && data.vatMinor <= 30000000000 &&
+        data.totalMinor is int && data.totalMinor == data.subtotalMinor + data.vatMinor &&
+        data.status in ['issued', 'partially_received', 'received', 'closed', 'cancelled'] &&
+        isValidId(data.issuedBy) &&
+        data.issuedByName is string && data.issuedByName.size() >= 2 && data.issuedByName.size() <= 120 &&
+        data.issuedAt is string && data.issuedAt.size() <= 64 &&
+        data.expectedDeliveryDate is string && data.expectedDeliveryDate.size() <= 32 &&
+        data.grnIds is list && data.grnIds.size() <= 50 &&
+        data.invoiceIds is list && data.invoiceIds.size() <= 50 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 96 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGoodsReceipt(data, orgId, grnId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'grnNumber', 'purchaseOrderId', 'poNumber',
+          'supplierId', 'supplierName', 'branchId', 'warehouseName', 'deliveryNoteRef',
+          'lines', 'totalReceivedMinor', 'status', 'stockMovementIds', 'journalEntryId',
+          'journalEntryNumber', 'receivedBy', 'receivedByName', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'grnNumber', 'purchaseOrderId', 'poNumber',
+          'supplierId', 'supplierName', 'branchId', 'warehouseName', 'deliveryNoteRef',
+          'lines', 'totalReceivedMinor', 'status', 'stockMovementIds', 'journalEntryId',
+          'journalEntryNumber', 'receivedBy', 'receivedByName', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == grnId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.grnNumber is string && data.grnNumber.size() >= 3 && data.grnNumber.size() <= 40 &&
+        isValidId(data.purchaseOrderId) &&
+        data.poNumber is string && data.poNumber.size() >= 3 && data.poNumber.size() <= 40 &&
+        isValidId(data.supplierId) &&
+        data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160 &&
+        isValidId(data.branchId) &&
+        data.warehouseName is string && data.warehouseName.size() >= 2 && data.warehouseName.size() <= 120 &&
+        data.deliveryNoteRef is string && data.deliveryNoteRef.size() >= 2 && data.deliveryNoteRef.size() <= 80 &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 30 &&
+        data.totalReceivedMinor is int && data.totalReceivedMinor > 0 && data.totalReceivedMinor <= 100000000000 &&
+        data.status == 'posted' &&
+        data.stockMovementIds is list && data.stockMovementIds.size() >= 1 && data.stockMovementIds.size() <= 30 &&
+        isValidId(data.journalEntryId) &&
+        data.journalEntryNumber is string && data.journalEntryNumber.size() >= 3 && data.journalEntryNumber.size() <= 40 &&
+        isValidId(data.receivedBy) &&
+        data.receivedByName is string && data.receivedByName.size() >= 2 && data.receivedByName.size() <= 120 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 96 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockItem(data, orgId, skuId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'skuCode', 'name', 'category', 'unitOfMeasure',
+          'branchId', 'warehouseName', 'onHandQty', 'reservedQty', 'reorderPointQty',
+          'weightedAvgCostMinor', 'totalValueMinor', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'skuCode', 'name', 'category', 'unitOfMeasure',
+          'branchId', 'warehouseName', 'onHandQty', 'reservedQty', 'reorderPointQty',
+          'weightedAvgCostMinor', 'totalValueMinor', 'updatedAt'
+        ]) &&
+        data.id == skuId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.skuCode is string && data.skuCode.size() >= 2 && data.skuCode.size() <= 40 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 180 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.unitOfMeasure is string && data.unitOfMeasure.size() >= 1 && data.unitOfMeasure.size() <= 24 &&
+        isValidId(data.branchId) &&
+        data.warehouseName is string && data.warehouseName.size() >= 2 && data.warehouseName.size() <= 120 &&
+        data.onHandQty is int && data.onHandQty >= 0 && data.onHandQty <= 100000000 &&
+        data.reservedQty is int && data.reservedQty >= 0 && data.reservedQty <= data.onHandQty &&
+        data.reorderPointQty is int && data.reorderPointQty >= 0 &&
+        data.weightedAvgCostMinor is int && data.weightedAvgCostMinor >= 0 &&
+        data.totalValueMinor is int && data.totalValueMinor >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data, orgId, movementId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'movementNumber', 'skuId', 'skuCode', 'itemName',
+          'branchId', 'warehouseName', 'movementType', 'quantityDelta', 'unitCostMinor',
+          'totalValueMinor', 'balanceAfterQty', 'sourceDocType', 'sourceDocId',
+          'sourceDocNumber', 'accountingJournalRef', 'actorId', 'actorName', 'idempotencyKey', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'movementNumber', 'skuId', 'skuCode', 'itemName',
+          'branchId', 'warehouseName', 'movementType', 'quantityDelta', 'unitCostMinor',
+          'totalValueMinor', 'balanceAfterQty', 'sourceDocType', 'sourceDocId',
+          'sourceDocNumber', 'accountingJournalRef', 'actorId', 'actorName', 'idempotencyKey', 'createdAt'
+        ]) &&
+        data.id == movementId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.movementNumber is string && data.movementNumber.size() >= 3 && data.movementNumber.size() <= 48 &&
+        isValidId(data.skuId) &&
+        data.skuCode is string && data.skuCode.size() >= 2 && data.skuCode.size() <= 40 &&
+        data.itemName is string && data.itemName.size() >= 2 && data.itemName.size() <= 180 &&
+        isValidId(data.branchId) &&
+        data.warehouseName is string && data.warehouseName.size() >= 2 && data.warehouseName.size() <= 120 &&
+        data.movementType in ['receipt', 'issue', 'transfer_in', 'transfer_out', 'adjustment'] &&
+        data.quantityDelta is int && data.quantityDelta != 0 &&
+        data.unitCostMinor is int && data.unitCostMinor >= 0 &&
+        data.totalValueMinor is int && data.totalValueMinor >= 0 &&
+        data.balanceAfterQty is int && data.balanceAfterQty >= 0 &&
+        data.sourceDocType in ['GoodsReceipt', 'PurchaseOrder', 'Transfer', 'Adjustment'] &&
+        isValidId(data.sourceDocId) &&
+        data.sourceDocNumber is string && data.sourceDocNumber.size() >= 2 && data.sourceDocNumber.size() <= 48 &&
+        data.accountingJournalRef is string && data.accountingJournalRef.size() <= 48 &&
+        data.actorId == request.auth.uid &&
+        data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 120 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 96 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidSupplierInvoice(data, orgId, invoiceId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'invoiceNumber', 'supplierInvoiceRef', 'purchaseOrderId',
+          'poNumber', 'grnIds', 'supplierId', 'supplierName', 'branchId', 'currencyCode',
+          'fiscalPeriodId', 'lines', 'subtotalMinor', 'vatRateBps', 'vatMinor', 'totalMinor',
+          'paidMinor', 'status', 'threeWayMatch', 'threeWayMatchMatched', 'createdBy',
+          'createdByName', 'paymentIds', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'invoiceNumber', 'supplierInvoiceRef', 'purchaseOrderId',
+          'poNumber', 'grnIds', 'supplierId', 'supplierName', 'branchId', 'currencyCode',
+          'fiscalPeriodId', 'lines', 'subtotalMinor', 'vatRateBps', 'vatMinor', 'totalMinor',
+          'paidMinor', 'status', 'threeWayMatch', 'threeWayMatchMatched', 'createdBy',
+          'createdByName', 'approvedBy', 'approvedByName', 'approvedAt', 'postedBy', 'postedAt',
+          'journalEntryId', 'journalEntryNumber', 'paymentIds', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == invoiceId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 3 && data.invoiceNumber.size() <= 40 &&
+        data.supplierInvoiceRef is string && data.supplierInvoiceRef.size() >= 2 && data.supplierInvoiceRef.size() <= 80 &&
+        isValidId(data.purchaseOrderId) &&
+        data.poNumber is string && data.poNumber.size() >= 3 && data.poNumber.size() <= 40 &&
+        data.grnIds is list && data.grnIds.size() <= 50 &&
+        isValidId(data.supplierId) &&
+        data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160 &&
+        isValidId(data.branchId) &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.fiscalPeriodId is string && data.fiscalPeriodId.size() >= 2 && data.fiscalPeriodId.size() <= 64 &&
+        data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 30 &&
+        data.subtotalMinor is int && data.subtotalMinor > 0 && data.subtotalMinor <= 100000000000 &&
+        data.vatRateBps is int && data.vatRateBps >= 0 && data.vatRateBps <= 3000 &&
+        data.vatMinor is int && data.vatMinor >= 0 && data.vatMinor <= 30000000000 &&
+        data.totalMinor is int && data.totalMinor == data.subtotalMinor + data.vatMinor &&
+        data.paidMinor is int && data.paidMinor >= 0 && data.paidMinor <= data.totalMinor &&
+        data.status in ['draft', 'matched', 'variance_hold', 'approved', 'posted', 'paid', 'rejected'] &&
+        data.threeWayMatch is map &&
+        data.threeWayMatchMatched is bool &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 120 &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128)) &&
+        (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120)) &&
+        (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 64)) &&
+        (!('postedBy' in data) || (data.postedBy is string && data.postedBy.size() <= 128)) &&
+        (!('postedAt' in data) || (data.postedAt is string && data.postedAt.size() <= 64)) &&
+        (!('journalEntryId' in data) || (data.journalEntryId is string && data.journalEntryId.size() <= 128)) &&
+        (!('journalEntryNumber' in data) || (data.journalEntryNumber is string && data.journalEntryNumber.size() <= 40)) &&
+        data.paymentIds is list && data.paymentIds.size() <= 50 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 96 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierPayment(data, orgId, paymentId) {
+      return data.keys().hasAll([
+          'id', 'organizationId', 'paymentNumber', 'supplierInvoiceId', 'invoiceNumber',
+          'purchaseOrderId', 'poNumber', 'supplierId', 'supplierName', 'currencyCode',
+          'fiscalPeriodId', 'amountMinor', 'paymentMethod', 'bankAccountCode',
+          'paymentReference', 'status', 'journalEntryId', 'journalEntryNumber',
+          'paidBy', 'paidByName', 'idempotencyKey', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'organizationId', 'paymentNumber', 'supplierInvoiceId', 'invoiceNumber',
+          'purchaseOrderId', 'poNumber', 'supplierId', 'supplierName', 'currencyCode',
+          'fiscalPeriodId', 'amountMinor', 'paymentMethod', 'bankAccountCode',
+          'paymentReference', 'status', 'journalEntryId', 'journalEntryNumber',
+          'paidBy', 'paidByName', 'idempotencyKey', 'createdAt'
+        ]) &&
+        data.id == paymentId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.paymentNumber is string && data.paymentNumber.size() >= 3 && data.paymentNumber.size() <= 40 &&
+        isValidId(data.supplierInvoiceId) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 3 && data.invoiceNumber.size() <= 40 &&
+        isValidId(data.purchaseOrderId) &&
+        data.poNumber is string && data.poNumber.size() >= 3 && data.poNumber.size() <= 40 &&
+        isValidId(data.supplierId) &&
+        data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 160 &&
+        data.currencyCode in ['ETB', 'USD', 'EUR', 'GBP'] &&
+        data.fiscalPeriodId is string && data.fiscalPeriodId.size() >= 2 && data.fiscalPeriodId.size() <= 64 &&
+        data.amountMinor is int && data.amountMinor > 0 && data.amountMinor <= 100000000000 &&
+        data.paymentMethod in ['bank_transfer_rtgs', 'cheque', 'letter_of_credit'] &&
+        data.bankAccountCode is string && data.bankAccountCode.size() >= 2 && data.bankAccountCode.size() <= 24 &&
+        data.paymentReference is string && data.paymentReference.size() >= 3 && data.paymentReference.size() <= 80 &&
+        data.status == 'posted' &&
+        isValidId(data.journalEntryId) &&
+        data.journalEntryNumber is string && data.journalEntryNumber.size() >= 3 && data.journalEntryNumber.size() <= 40 &&
+        data.paidBy == request.auth.uid &&
+        data.paidByName is string && data.paidByName.size() >= 2 && data.paidByName.size() <= 120 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 96 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidIdempotencyKey(data, orgId, keyId) {
+      return data.keys().hasAll(['id', 'organizationId', 'action', 'actorId', 'resourceId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'organizationId', 'action', 'actorId', 'resourceId', 'createdAt']) &&
+        data.id == keyId &&
+        data.organizationId == orgId &&
+        isValidId(data.id) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 64 &&
+        data.actorId == request.auth.uid &&
+        data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128 &&
+        data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Startup Firestore connection probe
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Platform Admins registry (read self or platform admin; never client-writable)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isPlatformAdmin());
+      allow write: if false;
+    }
+
+    // Users public profile (no PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isPlatformAdmin());
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLocale', 'preferredCalendar', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      // Pillar 6: Split Collection PII Isolation
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isPlatformAdmin());
+        allow create: if isVerified() && isValidId(userId) && isValidId(docId) && isOwner(userId) &&
+          isValidUserPrivate(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(docId) &&
+          isValidUserPrivate(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'address', 'tinNumber', 'mfaEnrolled', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+    }
+
+    // Organization Memberships (Master Gate for Tenant Isolation + Anti-Escalation)
+    match /organizationMemberships/{membershipId} {
+      allow get: if isValidMembershipId(membershipId) && (
+        isPlatformAdmin() ||
+        (isVerified() && existing().userId == request.auth.uid) ||
+        (isVerified() && isOrgAdmin(existing().organizationId))
+      );
+      allow list: if isVerified() && (
+        isPlatformAdmin() ||
+        resource.data.userId == request.auth.uid
+      );
+      allow create: if isVerified() && isValidMembershipId(membershipId) &&
+        isValidMembership(incoming(), membershipId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/organizations/$(incoming().organizationId)) && (
+          isPlatformAdmin() ||
+          (
+            // Initial organization owner atomic bootstrap only when org does not yet exist
+            incoming().userId == request.auth.uid &&
+            incoming().roleId == 'role-company-owner' &&
+            incoming().status == 'active' &&
+            incoming().scopeType == 'organization' &&
+            getAfter(/databases/$(database)/documents/organizations/$(incoming().organizationId)).data.ownerId == request.auth.uid &&
+            !exists(/databases/$(database)/documents/organizations/$(incoming().organizationId))
+          ) ||
+          (
+            isOrgAdmin(incoming().organizationId) &&
+            incoming().userId != request.auth.uid &&
+            isValidNonPlatformRoleAssignment(incoming().organizationId, incoming())
+          )
+        );
+      allow update: if isVerified() && isValidMembershipId(membershipId) &&
+        isValidMembership(incoming(), membershipId) &&
+        incoming().id == existing().id &&
+        incoming().organizationId == existing().organizationId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (
+            isOrgAdmin(existing().organizationId) &&
+            existing().userId != request.auth.uid &&
+            isValidNonPlatformRoleAssignment(existing().organizationId, incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'roleId', 'roleName', 'isOrgAdmin', 'isHrAuthorized', 'scopeType', 'scopeId', 'approvalLimitMinor', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Organizations root collection
+    match /organizations/{organizationId} {
+      allow get: if isValidId(organizationId) && (isPlatformAdmin() || hasActiveMembership(organizationId));
+      allow list: if isPlatformAdmin();
+      allow create: if isVerified() && isValidId(organizationId) &&
+        isValidOrganization(incoming(), organizationId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/organizationMemberships/$(organizationId + '_' + request.auth.uid));
+      allow update: if isVerified() && isValidId(organizationId) &&
+        isValidOrganization(incoming(), organizationId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (
+            hasOrgPermission(organizationId, 'organization.settings.configure') &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'legalName', 'tinNumber', 'vatNumber', 'countryCode', 'currencyCode',
+              'calendarMode', 'fiscalYearStartMonth', 'brandingName', 'brandingMonogram', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      // Subcollection: Organization Member Directory (scoped to security.users.view or own record)
+      match /members/{memberId} {
+        allow get: if isValidId(organizationId) && isValidId(memberId) && (
+          isPlatformAdmin() ||
+          (hasActiveMembership(organizationId) && memberId == request.auth.uid) ||
+          hasOrgPermission(organizationId, 'security.users.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'security.users.view') ||
+          (hasActiveMembership(organizationId) && resource.data.userId == request.auth.uid)
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(memberId) &&
+          isValidOrgMemberRecord(incoming(), organizationId, memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            (
+              isOrgAdmin(organizationId) &&
+              incoming().userId != request.auth.uid &&
+              isValidNonPlatformRoleAssignment(organizationId, incoming())
+            ) ||
+            (
+              incoming().userId == request.auth.uid &&
+              memberId == request.auth.uid &&
+              get(/databases/$(database)/documents/organizations/$(organizationId)).data.ownerId == request.auth.uid &&
+              !exists(/databases/$(database)/documents/organizations/$(organizationId)/roles/role-company-owner) &&
+              incoming().roleId == 'role-company-owner' &&
+              incoming().status == 'active'
+            )
+          );
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(memberId) &&
+          isValidOrgMemberRecord(incoming(), organizationId, memberId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            (
+              isOrgAdmin(organizationId) &&
+              existing().userId != request.auth.uid &&
+              isValidNonPlatformRoleAssignment(organizationId, incoming()) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'roleId', 'roleName', 'isOrgAdmin', 'isHrAuthorized', 'scopeType', 'scopeId', 'approvalLimitMinor', 'status', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Branches
+      match /branches/{branchId} {
+        allow get: if isValidId(organizationId) && isValidId(branchId) && (isPlatformAdmin() || hasActiveMembership(organizationId));
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (isPlatformAdmin() || hasActiveMembership(organizationId));
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(branchId) &&
+          isValidBranch(incoming(), organizationId, branchId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isPlatformAdmin() ||
+            hasOrgPermission(organizationId, 'organization.settings.configure') ||
+            (
+              get(/databases/$(database)/documents/organizations/$(organizationId)).data.ownerId == request.auth.uid &&
+              !exists(/databases/$(database)/documents/organizations/$(organizationId)/roles/role-company-owner)
+            )
+          );
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(branchId) &&
+          isValidBranch(incoming(), organizationId, branchId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'organization.settings.configure')) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'region', 'city', 'phone', 'isHeadquarters', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: Departments
+      match /departments/{departmentId} {
+        allow get: if isValidId(organizationId) && isValidId(departmentId) && (isPlatformAdmin() || hasActiveMembership(organizationId));
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (isPlatformAdmin() || hasActiveMembership(organizationId));
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(departmentId) &&
+          isValidDepartment(incoming(), organizationId, departmentId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'organization.settings.configure'));
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(departmentId) &&
+          isValidDepartment(incoming(), organizationId, departmentId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'organization.settings.configure')) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'code', 'name', 'costCenterCode', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: Configurable RBAC Roles (Anti-Escalation + Permission Subset Guard)
+      match /roles/{roleId} {
+        allow get: if isValidId(organizationId) && isValidId(roleId) && (
+          isPlatformAdmin() ||
+          (hasActiveMembership(organizationId) && membershipDoc(organizationId).data.roleId == roleId) ||
+          hasOrgPermission(organizationId, 'security.roles.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'security.roles.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(roleId) &&
+          isValidRole(incoming(), organizationId, roleId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            (
+              // Initial owner seed during bootstrap (only non-platform system roles before role-company-owner exists)
+              incoming().isSystem == true &&
+              incoming().isPlatformLevel == false &&
+              get(/databases/$(database)/documents/organizations/$(organizationId)).data.ownerId == request.auth.uid &&
+              hasActiveMembership(organizationId) &&
+              membershipDoc(organizationId).data.isOrgAdmin == true &&
+              !exists(/databases/$(database)/documents/organizations/$(organizationId)/roles/role-company-owner)
+            ) ||
+            (
+              isOrgAdmin(organizationId) &&
+              incoming().isPlatformLevel == false &&
+              incoming().permissions.toSet().difference(activeRoleDoc(organizationId).data.permissions.toSet()).size() == 0 &&
+              incoming().maxApprovalLimitMinor <= activeRoleDoc(organizationId).data.maxApprovalLimitMinor
+            )
+          );
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(roleId) &&
+          isValidRole(incoming(), organizationId, roleId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            (
+              isOrgAdmin(organizationId) &&
+              existing().isPlatformLevel == false &&
+              incoming().isPlatformLevel == false &&
+              incoming().permissions.toSet().difference(activeRoleDoc(organizationId).data.permissions.toSet()).size() == 0 &&
+              incoming().maxApprovalLimitMinor <= activeRoleDoc(organizationId).data.maxApprovalLimitMinor &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'status', 'permissions', 'maxApprovalLimitMinor', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Workflow Definitions
+      match /workflowDefinitions/{workflowId} {
+        allow get: if isValidId(organizationId) && isValidId(workflowId) && (isPlatformAdmin() || hasOrgPermission(organizationId, 'workflow.request.view'));
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (isPlatformAdmin() || hasOrgPermission(organizationId, 'workflow.request.view'));
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(workflowId) &&
+          isValidWorkflowDefinition(incoming(), organizationId, workflowId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            hasOrgPermission(organizationId, 'workflow.definition.configure') ||
+            (
+              get(/databases/$(database)/documents/organizations/$(organizationId)).data.ownerId == request.auth.uid &&
+              !exists(/databases/$(database)/documents/organizations/$(organizationId)/roles/role-company-owner)
+            )
+          );
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(workflowId) &&
+          isValidWorkflowDefinition(incoming(), organizationId, workflowId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'workflow.definition.configure')) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'version', 'requireSeparationOfDuties', 'thresholdMinor', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: Workflow Instances (Unconditional Separation of Duties + Terminal State Lock + RBAC)
+      match /workflowInstances/{instanceId} {
+        allow get: if isValidId(organizationId) && isValidId(instanceId) && (isPlatformAdmin() || hasOrgPermission(organizationId, 'workflow.request.view'));
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (isPlatformAdmin() || hasOrgPermission(organizationId, 'workflow.request.view'));
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(instanceId) &&
+          isValidWorkflowInstance(incoming(), organizationId, instanceId) &&
+          incoming().requesterId == request.auth.uid &&
+          incoming().status in ['draft', 'submitted'] &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'workflow.request.submit'));
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(instanceId) &&
+          isValidWorkflowInstance(incoming(), organizationId, instanceId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().workflowDefinitionId == existing().workflowDefinitionId &&
+          incoming().requesterId == existing().requesterId &&
+          incoming().amountMinor == existing().amountMinor &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          // Unconditional terminal state lock (even for platform admins)
+          !(existing().status in ['approved', 'rejected', 'cancelled', 'completed']) && (
+            (
+              // Requester submitting draft/returned request or cancelling own request
+              existing().requesterId == request.auth.uid &&
+              existing().status in ['draft', 'returned'] &&
+              incoming().status in ['submitted', 'cancelled'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ) ||
+            (
+              // Authorized approver decision — Separation of Duties strictly enforced even for Platform Admins
+              existing().requesterId != request.auth.uid &&
+              existing().status in ['submitted', 'under_review'] &&
+              incoming().status in ['under_review', 'approved', 'rejected', 'returned'] &&
+              incoming().decisionBy == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStep', 'decisionBy', 'decisionReason', 'updatedAt']) && (
+                isPlatformAdmin() || (
+                  hasOrgPermission(organizationId, 'workflow.request.approve') &&
+                  membershipDoc(organizationId).data.approvalLimitMinor >= existing().amountMinor &&
+                  activeRoleDoc(organizationId).data.maxApprovalLimitMinor >= existing().amountMinor
+                )
+              )
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Immutable Append-Only Audit Events (Read restricted to audit.events.view)
+      match /auditEvents/{eventId} {
+        allow get: if isValidId(organizationId) && isValidId(eventId) && (isPlatformAdmin() || hasOrgPermission(organizationId, 'audit.events.view'));
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (isPlatformAdmin() || hasOrgPermission(organizationId, 'audit.events.view'));
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(eventId) &&
+          isValidAuditEvent(incoming(), organizationId, eventId) &&
+          (isPlatformAdmin() || hasActiveMembership(organizationId));
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Journal Entries (Finance RBAC + Balanced Invariant + Immutable Posted Lock)
+      match /journalEntries/{entryId} {
+        allow get: if isValidId(organizationId) && isValidId(entryId) && (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.view'));
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.view'));
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(entryId) &&
+          isValidJournalEntry(incoming(), organizationId, entryId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (incoming().status == 'draft' && (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.create'))) ||
+            (incoming().status == 'posted' && (
+              isPlatformAdmin() ||
+              hasOrgPermission(organizationId, 'finance.journal.post') ||
+              (incoming().sourceDocRef.matches('^GRN-[a-zA-Z0-9_\\-]+$') && canReceiveGoods(organizationId))
+            ))
+          );
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(entryId) &&
+          isValidJournalEntry(incoming(), organizationId, entryId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          // Posted and reversed entries are unconditionally immutable (corrections require a new reversing entry)
+          existing().status != 'posted' &&
+          existing().status != 'reversed' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'totalDebitMinor', 'totalCreditMinor', 'status', 'updatedAt']) && (
+            (incoming().status == 'draft' && (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.edit'))) ||
+            (incoming().status == 'submitted' && (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.submit'))) ||
+            (incoming().status == 'posted' && (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.journal.post')))
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Confidential HR & Payroll Records
+      match /hrConfidential/{employeeId} {
+        allow get: if isValidId(organizationId) && isValidId(employeeId) && isHrAuthorized(organizationId);
+        allow list: if isVerified() && resource.data.organizationId == organizationId && isHrAuthorized(organizationId);
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(employeeId) &&
+          isValidHrConfidential(incoming(), organizationId, employeeId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isHrAuthorized(organizationId);
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(employeeId) &&
+          isValidHrConfidential(incoming(), organizationId, employeeId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isHrAuthorized(organizationId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['baseSalaryMinor', 'tinNumber', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: Document Management Metadata (Path-confined, Confidentiality-gated, Retention-locked)
+      match /documents/{documentId} {
+        allow get: if isValidId(organizationId) && isValidId(documentId) && (
+          isPlatformAdmin() ||
+          (
+            hasOrgPermission(organizationId, 'documents.view') &&
+            (existing().isConfidential == false || isHrAuthorized(organizationId))
+          )
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          (
+            hasOrgPermission(organizationId, 'documents.view') &&
+            (resource.data.isConfidential == false || isHrAuthorized(organizationId))
+          )
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(documentId) &&
+          isValidDocumentRecord(incoming(), organizationId, documentId) &&
+          incoming().uploadedBy == request.auth.uid &&
+          incoming().status == 'active' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isPlatformAdmin() ||
+            (
+              hasOrgPermission(organizationId, 'documents.manage') &&
+              (incoming().isConfidential == false || isHrAuthorized(organizationId))
+            )
+          );
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(documentId) &&
+          isValidDocumentRecord(incoming(), organizationId, documentId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().storagePath == existing().storagePath &&
+          incoming().uploadedBy == existing().uploadedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'isConfidential', 'updatedAt']) && (
+            isPlatformAdmin() ||
+            (
+              hasOrgPermission(organizationId, 'documents.manage') &&
+              (existing().isConfidential == false || isHrAuthorized(organizationId)) &&
+              (incoming().isConfidential == false || isHrAuthorized(organizationId))
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Suppliers (Procurement Master Data)
+      match /suppliers/{supplierId} {
+        allow get: if isValidId(organizationId) && isValidId(supplierId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'finance.invoice.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'finance.invoice.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(supplierId) &&
+          isValidSupplier(incoming(), organizationId, supplierId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'procurement.purchase.create'));
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(supplierId) &&
+          isValidSupplier(incoming(), organizationId, supplierId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'procurement.purchase.create')) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'city', 'paymentTermsDays', 'bankName', 'bankAccountMasked', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // Subcollection: Purchase Requisitions (SoD + Monetary Limit + Terminal State Lock)
+      match /purchaseRequisitions/{requisitionId} {
+        allow get: if isValidId(organizationId) && isValidId(requisitionId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'workflow.request.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'workflow.request.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(requisitionId) &&
+          isValidPurchaseRequisition(incoming(), organizationId, requisitionId) &&
+          incoming().requesterId == request.auth.uid &&
+          incoming().status in ['draft', 'submitted'] &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'procurement.purchase.create'));
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(requisitionId) &&
+          isValidPurchaseRequisition(incoming(), organizationId, requisitionId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().requisitionNumber == existing().requisitionNumber &&
+          incoming().requesterId == existing().requesterId &&
+          incoming().totalMinor == existing().totalMinor &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          !(existing().status in ['rejected', 'converted', 'cancelled']) && (
+            (
+              existing().requesterId == request.auth.uid &&
+              existing().status == 'draft' &&
+              incoming().status in ['submitted', 'cancelled']
+            ) ||
+            (
+              // Unconditional Separation of Duties & monetary approval limit check
+              existing().requesterId != request.auth.uid &&
+              existing().status == 'submitted' &&
+              incoming().status in ['approved', 'rejected'] &&
+              incoming().approvedBy == request.auth.uid && (
+                isPlatformAdmin() || (
+                  hasOrgPermission(organizationId, 'procurement.purchase.approve') &&
+                  hasOrgPermission(organizationId, 'workflow.request.approve') &&
+                  membershipDoc(organizationId).data.approvalLimitMinor >= existing().totalMinor &&
+                  activeRoleDoc(organizationId).data.maxApprovalLimitMinor >= existing().totalMinor
+                )
+              )
+            ) ||
+            (
+              // Approved PR conversion requires atomic PurchaseOrder creation in same batch
+              existing().status == 'approved' &&
+              incoming().status == 'converted' &&
+              'convertedPoId' in incoming() &&
+              existsAfter(/databases/$(database)/documents/organizations/$(organizationId)/purchaseOrders/$(incoming().convertedPoId)) &&
+              (isPlatformAdmin() || hasOrgPermission(organizationId, 'procurement.purchase.create'))
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Purchase Orders (Issued strictly from approved PR + terminal close lock)
+      match /purchaseOrders/{poId} {
+        allow get: if isValidId(organizationId) && isValidId(poId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'finance.invoice.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'finance.invoice.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(poId) &&
+          isValidPurchaseOrder(incoming(), organizationId, poId) &&
+          incoming().issuedBy == request.auth.uid &&
+          incoming().status == 'issued' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/organizations/$(organizationId)/purchaseRequisitions/$(incoming().requisitionId)) &&
+          get(/databases/$(database)/documents/organizations/$(organizationId)/purchaseRequisitions/$(incoming().requisitionId)).data.status == 'approved' &&
+          getAfter(/databases/$(database)/documents/organizations/$(organizationId)/purchaseRequisitions/$(incoming().requisitionId)).data.status == 'converted' &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'procurement.purchase.create'));
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(poId) &&
+          isValidPurchaseOrder(incoming(), organizationId, poId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().poNumber == existing().poNumber &&
+          incoming().requisitionId == existing().requisitionId &&
+          incoming().supplierId == existing().supplierId &&
+          incoming().totalMinor == existing().totalMinor &&
+          incoming().issuedBy == existing().issuedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          !(existing().status in ['closed', 'cancelled']) && (
+            (
+              canReceiveGoods(organizationId) &&
+              existing().status in ['issued', 'partially_received'] &&
+              incoming().status in ['partially_received', 'received']
+            ) ||
+            (
+              (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.create') || hasOrgPermission(organizationId, 'finance.journal.post')) &&
+              incoming().status in [existing().status, 'closed']
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Goods Receipts (Immutable posted warehouse receipts linked to GRNI journal)
+      match /goodsReceipts/{grnId} {
+        allow get: if isValidId(organizationId) && isValidId(grnId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'finance.invoice.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view') ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'finance.invoice.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(grnId) &&
+          isValidGoodsReceipt(incoming(), organizationId, grnId) &&
+          incoming().receivedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/organizations/$(organizationId)/purchaseOrders/$(incoming().purchaseOrderId)) &&
+          existsAfter(/databases/$(database)/documents/organizations/$(organizationId)/journalEntries/$(incoming().journalEntryId)) &&
+          canReceiveGoods(organizationId);
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Stock Items (Warehouse inventory balances)
+      match /stockItems/{skuId} {
+        allow get: if isValidId(organizationId) && isValidId(skuId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view')
+        );
+        allow create, update: if isVerified() && isValidId(organizationId) && isValidId(skuId) &&
+          isValidStockItem(incoming(), organizationId, skuId) &&
+          incoming().updatedAt == request.time &&
+          canReceiveGoods(organizationId);
+        allow delete: if false;
+      }
+
+      // Subcollection: Immutable Append-Only Stock Movements Ledger
+      match /stockMovements/{movementId} {
+        allow get: if isValidId(organizationId) && isValidId(movementId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'audit.events.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'inventory.stock.view') ||
+          hasOrgPermission(organizationId, 'audit.events.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(movementId) &&
+          isValidStockMovement(incoming(), organizationId, movementId) &&
+          canReceiveGoods(organizationId);
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Supplier Invoices (3-Way Match Gate + SoD Approval + GL Posting + Payment Lock)
+      match /supplierInvoices/{invoiceId} {
+        allow get: if isValidId(organizationId) && isValidId(invoiceId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'finance.invoice.view') ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'finance.invoice.view') ||
+          hasOrgPermission(organizationId, 'procurement.purchase.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(invoiceId) &&
+          isValidSupplierInvoice(incoming(), organizationId, invoiceId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().status in ['matched', 'variance_hold'] &&
+          incoming().paidMinor == 0 &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.create'));
+        allow update: if isVerified() && isValidId(organizationId) && isValidId(invoiceId) &&
+          isValidSupplierInvoice(incoming(), organizationId, invoiceId) &&
+          incoming().id == existing().id &&
+          incoming().organizationId == existing().organizationId &&
+          incoming().invoiceNumber == existing().invoiceNumber &&
+          incoming().purchaseOrderId == existing().purchaseOrderId &&
+          incoming().supplierId == existing().supplierId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          !(existing().status in ['paid', 'rejected']) && (
+            (
+              // Variance resolution rematch
+              existing().status in ['draft', 'variance_hold'] &&
+              incoming().status in ['matched', 'variance_hold'] &&
+              (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.invoice.edit'))
+            ) ||
+            (
+              // 3-Way Match + Unconditional SoD approval
+              existing().status == 'matched' &&
+              existing().threeWayMatchMatched == true &&
+              existing().createdBy != request.auth.uid &&
+              incoming().status == 'approved' &&
+              incoming().approvedBy == request.auth.uid && (
+                isPlatformAdmin() || (
+                  hasOrgPermission(organizationId, 'finance.invoice.approve') &&
+                  membershipDoc(organizationId).data.approvalLimitMinor >= existing().totalMinor &&
+                  activeRoleDoc(organizationId).data.maxApprovalLimitMinor >= existing().totalMinor
+                )
+              )
+            ) ||
+            (
+              // GL Posting requires approved + 3-way matched + atomic journal entry creation
+              existing().status == 'approved' &&
+              existing().threeWayMatchMatched == true &&
+              incoming().status == 'posted' &&
+              incoming().postedBy == request.auth.uid &&
+              'journalEntryId' in incoming() &&
+              existsAfter(/databases/$(database)/documents/organizations/$(organizationId)/journalEntries/$(incoming().journalEntryId)) &&
+              (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.journal.post'))
+            ) ||
+            (
+              // Payment settlement updates paidMinor strictly monotonically up to totalMinor
+              existing().status == 'posted' &&
+              incoming().status in ['posted', 'paid'] &&
+              incoming().paidMinor > existing().paidMinor &&
+              incoming().paidMinor <= existing().totalMinor &&
+              (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.journal.post'))
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Immutable Supplier Payments (Linked to AP settlement journal)
+      match /supplierPayments/{paymentId} {
+        allow get: if isValidId(organizationId) && isValidId(paymentId) && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'finance.invoice.view') ||
+          hasOrgPermission(organizationId, 'audit.events.view')
+        );
+        allow list: if isVerified() && resource.data.organizationId == organizationId && (
+          isPlatformAdmin() ||
+          hasOrgPermission(organizationId, 'finance.invoice.view') ||
+          hasOrgPermission(organizationId, 'audit.events.view')
+        );
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(paymentId) &&
+          isValidSupplierPayment(incoming(), organizationId, paymentId) &&
+          exists(/databases/$(database)/documents/organizations/$(organizationId)/supplierInvoices/$(incoming().supplierInvoiceId)) &&
+          existsAfter(/databases/$(database)/documents/organizations/$(organizationId)/journalEntries/$(incoming().journalEntryId)) &&
+          (isPlatformAdmin() || hasOrgPermission(organizationId, 'finance.journal.post'));
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Create-Once Transaction Idempotency Locks
+      match /idempotencyKeys/{keyId} {
+        allow get: if isValidId(organizationId) && isValidId(keyId) && (
+          isPlatformAdmin() || hasActiveMembership(organizationId)
+        );
+        allow list: if false;
+        allow create: if isVerified() && isValidId(organizationId) && isValidId(keyId) &&
+          isValidIdempotencyKey(incoming(), organizationId, keyId) &&
+          (isPlatformAdmin() || hasActiveMembership(organizationId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Notifications (strictly user-scoped & target tenant-membership verified)
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerified() && (existing().userId == request.auth.uid || isPlatformAdmin());
+      allow list: if isVerified() && (resource.data.userId == request.auth.uid || isPlatformAdmin());
+      allow create: if isVerified() && isValidId(notificationId) &&
+        isValidNotification(incoming(), notificationId) &&
+        incoming().read == false &&
+        incoming().createdAt == request.time &&
+        // Prevent cross-organization notification injection: target user must be active member of incoming.organizationId
+        exists(/databases/$(database)/documents/organizationMemberships/$(incoming().organizationId + '_' + incoming().userId)) &&
+        get(/databases/$(database)/documents/organizationMemberships/$(incoming().organizationId + '_' + incoming().userId)).data.status == 'active' && (
+          isPlatformAdmin() ||
+          isOrgAdmin(incoming().organizationId) ||
+          hasOrgPermission(incoming().organizationId, 'workflow.request.approve') ||
+          (hasActiveMembership(incoming().organizationId) && incoming().userId == request.auth.uid)
+        );
+      allow update: if isVerified() && isValidId(notificationId) &&
+        isValidNotification(incoming(), notificationId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().organizationId == existing().organizationId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().userId == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+  }
+}

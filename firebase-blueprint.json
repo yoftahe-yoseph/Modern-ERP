@@ -1,0 +1,578 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "User Public Profile",
+      "description": "Non-sensitive user identity profile stored at /users/{userId}. PII is isolated in /users/{userId}/private/info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "invited", "suspended"] },
+        "preferredLocale": { "type": "string", "enum": ["en", "am", "om"] },
+        "preferredCalendar": { "type": "string", "enum": ["gregorian", "ethiopian"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "status", "preferredLocale", "preferredCalendar", "createdAt", "updatedAt"]
+    },
+    "UserPrivatePii": {
+      "title": "User Private PII",
+      "description": "Strictly owner-only or platform-admin-only personal contact details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "tinNumber": { "type": "string", "maxLength": 32 },
+        "mfaEnrolled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-tenant enterprise legal entity root.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "legalName": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "tinNumber": { "type": "string", "maxLength": 32 },
+        "vatNumber": { "type": "string", "maxLength": 32 },
+        "countryCode": { "type": "string", "enum": ["ET", "US", "DE", "GB", "KE"] },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "calendarMode": { "type": "string", "enum": ["gregorian", "ethiopian"] },
+        "fiscalYearStartMonth": { "type": "number" },
+        "brandingName": { "type": "string", "maxLength": 80 },
+        "brandingMonogram": { "type": "string", "maxLength": 4 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "legalName", "countryCode", "currencyCode", "calendarMode", "fiscalYearStartMonth", "brandingName", "brandingMonogram", "ownerId", "status", "createdAt", "updatedAt"]
+    },
+    "OrganizationMembership": {
+      "title": "Organization Membership",
+      "description": "Authoritative tenant membership and role binding with deterministic ID {orgId}_{userId}.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 256, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "roleId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roleName": { "type": "string", "maxLength": 120 },
+        "isOrgAdmin": { "type": "boolean" },
+        "isHrAuthorized": { "type": "boolean" },
+        "scopeType": { "type": "string", "enum": ["organization", "legal_entity", "branch", "department", "warehouse", "project", "assigned"] },
+        "scopeId": { "type": "string", "maxLength": 128 },
+        "approvalLimitMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "invited", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "userId", "displayName", "roleId", "roleName", "isOrgAdmin", "isHrAuthorized", "scopeType", "approvalLimitMinor", "status", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Operational branch or location within an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "region": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "isHeadquarters": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "code", "name", "region", "city", "isHeadquarters", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Department or cost center scoped to an organization and branch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "costCenterCode": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "branchId", "code", "name", "costCenterCode", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Role": {
+      "title": "RBAC Role",
+      "description": "Configurable organization-scoped role with stable permission keys.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "isSystem": { "type": "boolean" },
+        "isPlatformLevel": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "permissions": { "type": "array" },
+        "maxApprovalLimitMinor": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "name", "description", "isSystem", "isPlatformLevel", "status", "permissions", "maxApprovalLimitMinor", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WorkflowDefinition": {
+      "title": "Workflow Definition",
+      "description": "Configurable reusable approval workflow definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "module": { "type": "string", "enum": ["finance", "procurement", "inventory", "sales", "hr", "payroll", "projects", "assets"] },
+        "version": { "type": "number" },
+        "requireSeparationOfDuties": { "type": "boolean" },
+        "thresholdMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "code", "name", "module", "version", "requireSeparationOfDuties", "thresholdMinor", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WorkflowInstance": {
+      "title": "Workflow Instance",
+      "description": "Stateful approval request governed by separation of duties and terminal state locking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workflowDefinitionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "module": { "type": "string", "maxLength": 40 },
+        "resourceType": { "type": "string", "maxLength": 64 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "requesterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "amountMinor": { "type": "number" },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "status": { "type": "string", "enum": ["draft", "submitted", "under_review", "approved", "rejected", "returned", "cancelled", "completed"] },
+        "currentStep": { "type": "number" },
+        "decisionBy": { "type": "string", "maxLength": 128 },
+        "decisionReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "workflowDefinitionId", "module", "resourceType", "resourceId", "title", "requesterId", "requesterName", "amountMinor", "currencyCode", "status", "currentStep", "createdAt", "updatedAt"]
+    },
+    "AuditEvent": {
+      "title": "Audit Event",
+      "description": "Immutable append-only audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 80 },
+        "resourceType": { "type": "string", "maxLength": 64 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "outcome": { "type": "string", "enum": ["success", "denied", "failure"] },
+        "correlationId": { "type": "string", "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "actorId", "actorName", "action", "resourceType", "resourceId", "outcome", "correlationId", "summary", "createdAt"]
+    },
+    "JournalEntry": {
+      "title": "Journal Entry Draft",
+      "description": "Balanced double-entry accounting journal record (exact minor units; prototype prior to PostgreSQL production ledger).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fiscalPeriodId": { "type": "string", "maxLength": 64 },
+        "entryNumber": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 300 },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "totalDebitMinor": { "type": "number" },
+        "totalCreditMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "submitted", "posted", "reversed"] },
+        "sourceDocRef": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "fiscalPeriodId", "entryNumber", "description", "currencyCode", "totalDebitMinor", "totalCreditMinor", "status", "sourceDocRef", "createdBy", "createdAt", "updatedAt"]
+    },
+    "HrConfidentialRecord": {
+      "title": "HR Confidential Record",
+      "description": "Restricted employee compensation and personal HR record accessible only to HR-authorized org members or platform admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeCode": { "type": "string", "maxLength": 32 },
+        "baseSalaryMinor": { "type": "number" },
+        "tinNumber": { "type": "string", "maxLength": 32 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "employeeCode", "baseSalaryMinor", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "User Notification",
+      "description": "User-scoped system or workflow notification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "enum": ["approval", "security", "finance", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "organizationId", "title", "message", "category", "read", "createdAt"]
+    },
+    "DocumentRecord": {
+      "title": "Document Metadata Record",
+      "description": "Tenant-isolated, retention-locked metadata for private object-storage attachments (no inline base64 or arbitrary URLs).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "module": { "type": "string", "enum": ["finance", "procurement", "inventory", "sales", "hr", "payroll", "projects", "assets", "documents"] },
+        "linkedResourceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storagePath": { "type": "string", "maxLength": 300, "pattern": "^orgs/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_\\-.]+$" },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/png", "image/jpeg", "text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"] },
+        "sizeBytes": { "type": "number" },
+        "isConfidential": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "uploadedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "title", "module", "linkedResourceId", "storagePath", "mimeType", "sizeBytes", "isConfidential", "status", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor master record for procurement-to-pay transactions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 24 },
+        "name": { "type": "string", "maxLength": 160 },
+        "tinNumber": { "type": "string", "maxLength": 32 },
+        "vatRegistered": { "type": "boolean" },
+        "email": { "type": "string", "maxLength": 254 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "city": { "type": "string", "maxLength": 80 },
+        "paymentTermsDays": { "type": "number" },
+        "bankName": { "type": "string", "maxLength": 100 },
+        "bankAccountMasked": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "on_hold", "inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "code", "name", "tinNumber", "vatRegistered", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "PurchaseRequisition": {
+      "title": "Purchase Requisition",
+      "description": "Approval-governed purchase requisition enforcing separation of duties and monetary approval caps.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "requisitionNumber": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 180 },
+        "justification": { "type": "string", "maxLength": 400 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "costCenterCode": { "type": "string", "maxLength": 32 },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "subtotalMinor": { "type": "number" },
+        "vatRateBps": { "type": "number" },
+        "vatMinor": { "type": "number" },
+        "totalMinor": { "type": "number" },
+        "requesterId": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["draft", "submitted", "approved", "rejected", "converted", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "requisitionNumber", "title", "supplierId", "branchId", "departmentId", "currencyCode", "subtotalMinor", "vatMinor", "totalMinor", "requesterId", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "Purchase Order",
+      "description": "Contractual supplier order issued strictly from an approved purchase requisition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "poNumber": { "type": "string", "maxLength": 40 },
+        "requisitionId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "subtotalMinor": { "type": "number" },
+        "vatMinor": { "type": "number" },
+        "totalMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["issued", "partially_received", "received", "closed", "cancelled"] },
+        "issuedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "poNumber", "requisitionId", "supplierId", "branchId", "currencyCode", "subtotalMinor", "vatMinor", "totalMinor", "status", "issuedBy", "createdAt", "updatedAt"]
+    },
+    "GoodsReceipt": {
+      "title": "Goods Receipt Note",
+      "description": "Immutable posted warehouse receipt linked to a Purchase Order, Stock Movements, and GRNI Journal Entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "grnNumber": { "type": "string", "maxLength": 40 },
+        "purchaseOrderId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "warehouseName": { "type": "string", "maxLength": 120 },
+        "deliveryNoteRef": { "type": "string", "maxLength": 80 },
+        "totalReceivedMinor": { "type": "number" },
+        "status": { "type": "string", "enum": ["posted"] },
+        "journalEntryId": { "type": "string", "maxLength": 128 },
+        "receivedBy": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 96 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "grnNumber", "purchaseOrderId", "supplierId", "branchId", "totalReceivedMinor", "status", "journalEntryId", "receivedBy", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "StockItem": {
+      "title": "Inventory Stock Item",
+      "description": "Warehouse SKU balance with weighted average unit cost valuation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "skuCode": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 180 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "warehouseName": { "type": "string", "maxLength": 120 },
+        "onHandQty": { "type": "number" },
+        "reservedQty": { "type": "number" },
+        "weightedAvgCostMinor": { "type": "number" },
+        "totalValueMinor": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "skuCode", "name", "branchId", "onHandQty", "reservedQty", "weightedAvgCostMinor", "totalValueMinor", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "Immutable Stock Movement",
+      "description": "Append-only inventory movement ledger linked to Goods Receipts and accounting journals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "movementNumber": { "type": "string", "maxLength": 48 },
+        "skuId": { "type": "string", "maxLength": 128 },
+        "skuCode": { "type": "string", "maxLength": 40 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "movementType": { "type": "string", "enum": ["receipt", "issue", "transfer_in", "transfer_out", "adjustment"] },
+        "quantityDelta": { "type": "number" },
+        "unitCostMinor": { "type": "number" },
+        "totalValueMinor": { "type": "number" },
+        "balanceAfterQty": { "type": "number" },
+        "sourceDocId": { "type": "string", "maxLength": 128 },
+        "sourceDocNumber": { "type": "string", "maxLength": 48 },
+        "accountingJournalRef": { "type": "string", "maxLength": 48 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "movementNumber", "skuId", "skuCode", "branchId", "movementType", "quantityDelta", "unitCostMinor", "totalValueMinor", "balanceAfterQty", "sourceDocId", "actorId", "createdAt"]
+    },
+    "SupplierInvoice": {
+      "title": "Supplier Invoice",
+      "description": "Accounts payable invoice governed by 3-way PO/GRN matching, SoD approval, and GL posting.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "supplierInvoiceRef": { "type": "string", "maxLength": 80 },
+        "purchaseOrderId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "fiscalPeriodId": { "type": "string", "maxLength": 64 },
+        "subtotalMinor": { "type": "number" },
+        "vatMinor": { "type": "number" },
+        "totalMinor": { "type": "number" },
+        "paidMinor": { "type": "number" },
+        "threeWayMatchMatched": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "matched", "variance_hold", "approved", "posted", "paid", "rejected"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "invoiceNumber", "supplierInvoiceRef", "purchaseOrderId", "supplierId", "currencyCode", "fiscalPeriodId", "subtotalMinor", "vatMinor", "totalMinor", "paidMinor", "threeWayMatchMatched", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SupplierPayment": {
+      "title": "Supplier Payment",
+      "description": "Immutable posted disbursement settling an approved & posted Supplier Invoice.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "paymentNumber": { "type": "string", "maxLength": 40 },
+        "supplierInvoiceId": { "type": "string", "maxLength": 128 },
+        "purchaseOrderId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "currencyCode": { "type": "string", "enum": ["ETB", "USD", "EUR", "GBP"] },
+        "fiscalPeriodId": { "type": "string", "maxLength": 64 },
+        "amountMinor": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["bank_transfer_rtgs", "cheque", "letter_of_credit"] },
+        "paymentReference": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["posted"] },
+        "journalEntryId": { "type": "string", "maxLength": 128 },
+        "paidBy": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 96 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "paymentNumber", "supplierInvoiceId", "purchaseOrderId", "supplierId", "currencyCode", "fiscalPeriodId", "amountMinor", "paymentMethod", "paymentReference", "status", "journalEntryId", "paidBy", "idempotencyKey", "createdAt"]
+    },
+    "IdempotencyKey": {
+      "title": "Transaction Idempotency Lock",
+      "description": "Create-once transaction guard preventing duplicate P2P state transitions, receipts, invoices, or payments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "organizationId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 64 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "organizationId", "action", "actorId", "resourceId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Non-sensitive user profile metadata."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivatePii" },
+      "description": "Owner-only PII isolation subcollection."
+    },
+    "/organizations/{organizationId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-company tenant root documents."
+    },
+    "/organizationMemberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/OrganizationMembership" },
+      "description": "Authoritative organization membership and role assignments keyed by {orgId}_{userId}."
+    },
+    "/organizations/{organizationId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrganizationMembership" },
+      "description": "Organization-scoped member directory for authorized org administrators."
+    },
+    "/organizations/{organizationId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Organization operational branches."
+    },
+    "/organizations/{organizationId}/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Organization departments and cost centers."
+    },
+    "/organizations/{organizationId}/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/Role" },
+      "description": "Configurable RBAC roles."
+    },
+    "/organizations/{organizationId}/workflowDefinitions/{workflowId}": {
+      "schema": { "$ref": "#/entities/WorkflowDefinition" },
+      "description": "Reusable approval workflow blueprints."
+    },
+    "/organizations/{organizationId}/workflowInstances/{instanceId}": {
+      "schema": { "$ref": "#/entities/WorkflowInstance" },
+      "description": "Approval workflow instances."
+    },
+    "/organizations/{organizationId}/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Immutable append-only audit log entries."
+    },
+    "/organizations/{organizationId}/journalEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Double-entry accounting journal drafts and posted P2P entries."
+    },
+    "/organizations/{organizationId}/hrConfidential/{employeeId}": {
+      "schema": { "$ref": "#/entities/HrConfidentialRecord" },
+      "description": "Confidential HR & salary records restricted to authorized HR users."
+    },
+    "/organizations/{organizationId}/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Tenant-scoped document metadata records with confidential access gating and retention lock."
+    },
+    "/organizations/{organizationId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Organization supplier master directory."
+    },
+    "/organizations/{organizationId}/purchaseRequisitions/{requisitionId}": {
+      "schema": { "$ref": "#/entities/PurchaseRequisition" },
+      "description": "Purchase requisitions with SoD approval and spending limit enforcement."
+    },
+    "/organizations/{organizationId}/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Purchase orders issued strictly from approved purchase requisitions."
+    },
+    "/organizations/{organizationId}/goodsReceipts/{grnId}": {
+      "schema": { "$ref": "#/entities/GoodsReceipt" },
+      "description": "Immutable posted goods receipt notes linked to stock movements and GRNI journals."
+    },
+    "/organizations/{organizationId}/stockItems/{skuId}": {
+      "schema": { "$ref": "#/entities/StockItem" },
+      "description": "Warehouse SKU on-hand balances and weighted average valuation."
+    },
+    "/organizations/{organizationId}/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Immutable append-only inventory movement ledger."
+    },
+    "/organizations/{organizationId}/supplierInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/SupplierInvoice" },
+      "description": "Supplier AP invoices governed by 3-way match, SoD approval, and GL posting."
+    },
+    "/organizations/{organizationId}/supplierPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SupplierPayment" },
+      "description": "Immutable posted supplier disbursements linked to AP settlement journals."
+    },
+    "/organizations/{organizationId}/idempotencyKeys/{keyId}": {
+      "schema": { "$ref": "#/entities/IdempotencyKey" },
+      "description": "Create-once transaction idempotency locks."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications."
+    }
+  }
+}
